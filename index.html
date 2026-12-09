@@ -74,6 +74,9 @@
         </div>
       </header>
 
+      <!-- Shown on every page while demo data is loaded -->
+      <div class="demo-banner" id="demoBanner" role="status" hidden></div>
+
       <!-- ========== Dashboard ========== -->
       <section class="view is-active" id="view-dashboard" data-title="Dashboard" data-subtitle="Your financial overview">
         <div class="hero" id="hero"></div>
@@ -338,9 +341,9 @@
               <div><strong>Restore backup</strong><p>Replace current data with a Klin Finance backup file.</p></div>
               <label class="btn btn--outline file-btn"><i data-lucide="upload"></i>Restore<input type="file" id="importJson" accept="application/json,.json" hidden></label>
             </div>
-            <div class="data-action">
+            <div class="data-action" id="demoAction">
               <span class="data-action__icon"><i data-lucide="sparkles"></i></span>
-              <div><strong>Load sample data</strong><p>Explore with 6 months of realistic demo transactions.</p></div>
+              <div><strong>Demo data</strong><p>Explore with 6 months of realistic demo transactions.</p></div>
               <button class="btn btn--outline" data-action="load-sample"><i data-lucide="sparkles"></i>Load demo</button>
             </div>
             <div class="data-action data-action--danger">

@@ -33,7 +33,7 @@ npx serve .
 
 Then open http://localhost:5500 (or the address `serve` prints).
 
-To try every feature with realistic data, click **Load demo data** on the dashboard or in Settings.
+To try every feature with realistic data, click **Load demo data** on the dashboard or in Settings. Demo data is added alongside your own entries and tagged, so **Remove demo data** (in the banner at the top or in Settings) takes out only the demo, with an Undo. Sample budgets are only added if you have none, and they're removed with the demo unless you've edited them.
 
 ## Features
 

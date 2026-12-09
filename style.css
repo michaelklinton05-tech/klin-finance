@@ -267,6 +267,22 @@ i[data-lucide] { display: inline-block; width: 18px; height: 18px; flex-shrink: 
 .dot--primary { background: var(--primary); }
 .dot--muted { background: var(--chart-muted); }
 
+/* ---------- Demo banner ---------- */
+.demo-banner {
+  display: flex; align-items: center; gap: 14px; margin-bottom: 20px; padding: 12px 16px;
+  border-radius: var(--radius); border: 1px dashed color-mix(in srgb, var(--primary) 45%, transparent);
+  background: var(--primary-soft); font-size: 13.5px; animation: viewIn .35s var(--ease);
+}
+.demo-banner__icon { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: var(--surface); color: var(--primary); flex-shrink: 0; }
+.demo-banner > div { flex: 1; min-width: 0; }
+.demo-banner strong { display: block; font-weight: 750; }
+.demo-banner span { color: var(--text-2); }
+.demo-pill { display: inline-block; vertical-align: middle; margin-left: 6px; padding: 0 7px; border-radius: 99px; font-size: 10.5px; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; background: var(--primary-soft); color: var(--primary); }
+@media (max-width: 760px) {
+  .demo-banner { flex-wrap: wrap; margin-bottom: 14px; }
+  .demo-banner .btn { width: 100%; }
+}
+
 /* ---------- Hero ---------- */
 .hero {
   position: relative; overflow: hidden; isolation: isolate;

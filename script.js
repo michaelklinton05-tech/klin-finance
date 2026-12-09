@@ -33,7 +33,8 @@ const CATEGORIES = [
   { id: 'subscriptions',  name: 'Subscriptions',  type: 'expense', icon: 'repeat',          color: '#22c55e' },
   { id: 'other-expenses', name: 'Other Expenses', type: 'expense', icon: 'circle-ellipsis', color: '#94a3b8' },
 ];
-const CATEGORY_MAP = Object.fromEntries(CATEGORIES.map((c) => [c.id, c]));
+const DEMO_BUDGETS = { overall: 450000, categories: { food: 120000, transportation: 60000, entertainment: 20000, shopping: 50000, subscriptions: 15000, utilities: 50000 } };
+const CATEGORY_MAP =Object.fromEntries(CATEGORIES.map((c) => [c.id, c]));
 const getCategory = (id) => CATEGORY_MAP[id] || { id, name: 'Unknown', type: 'expense', icon: 'circle-help', color: '#94a3b8' };
 const categoriesOf = (type) => CATEGORIES.filter((c) => c.type === type);
 
@@ -138,6 +139,7 @@ const defaultState = () => ({
   transactions: [],
   budgets: { overall: 0, categories: {} },
   settings: { theme: 'system', sidebarCollapsed: false, name: DEFAULT_NAME },
+  demo: { budgets: false }, // true while the budgets in use are the sample ones
 });
 
 function isValidTransaction(t) {
@@ -148,6 +150,19 @@ function isValidTransaction(t) {
     && CATEGORY_MAP[t.category] && CATEGORY_MAP[t.category].type === t.type;
 }
 
+/**
+ * Demo entries made before demo tagging existed are recognised by their timestamp:
+ * the generator sets createdAt to local midnight of the entry's date plus a tiny offset,
+ * which real entries (created at Date.now()) practically never have.
+ */
+function isLegacyDemo(t) {
+  const offset = Number(t.createdAt) - parseISO(t.date).getTime();
+  return offset >= 0 && offset < 2000;
+}
+const sameBudgets = (a, b) => a.overall === b.overall
+  && Object.keys(a.categories).length === Object.keys(b.categories).length
+  && Object.entries(b.categories).every(([k, v]) => a.categories[k] === v);
+
 function normalizeState(raw) {
   const base = defaultState();
   if (!raw || typeof raw !== 'object') return base;
@@ -156,17 +171,23 @@ function normalizeState(raw) {
   Object.entries(budgets.categories || {}).forEach(([id, v]) => {
     if (CATEGORY_MAP[id]?.type === 'expense' && Number(v) > 0) cleanBudgets[id] = roundMoney(v);
   });
+  const isOldSave = !raw.demo; // saved before demo tagging existed
+  const transactions = (Array.isArray(raw.transactions) ? raw.transactions : [])
+    .filter(isValidTransaction)
+    .map((t) => ({
+      id: t.id, type: t.type, amount: roundMoney(t.amount), category: t.category,
+      description: String(t.description || '').slice(0, 80), date: t.date,
+      createdAt: Number(t.createdAt) || Date.now(), updatedAt: Number(t.updatedAt) || Date.now(),
+      ...(t.demo === true || (isOldSave && isLegacyDemo(t)) ? { demo: true } : {}),
+    }));
+  const cleanBudgetObj = { overall: Number(budgets.overall) > 0 ? roundMoney(budgets.overall) : 0, categories: cleanBudgets };
+  const legacyDemoBudgets = isOldSave && transactions.some((t) => t.demo) && sameBudgets(cleanBudgetObj, DEMO_BUDGETS);
   return {
     version: 1,
-    transactions: (Array.isArray(raw.transactions) ? raw.transactions : [])
-      .filter(isValidTransaction)
-      .map((t) => ({
-        id: t.id, type: t.type, amount: roundMoney(t.amount), category: t.category,
-        description: String(t.description || '').slice(0, 80), date: t.date,
-        createdAt: Number(t.createdAt) || Date.now(), updatedAt: Number(t.updatedAt) || Date.now(),
-      })),
-    budgets: { overall: Number(budgets.overall) > 0 ? roundMoney(budgets.overall) : 0, categories: cleanBudgets },
+    transactions,
+    budgets: cleanBudgetObj,
     settings: { ...base.settings, ...(raw.settings || {}) },
+    demo: { budgets: raw.demo?.budgets === true || legacyDemoBudgets },
   };
 }
 
@@ -547,6 +568,7 @@ function renderShell() {
   $('#profileName').textContent = name;
   $('#avatar').textContent = initials(name);
   $('#navTxCount').textContent = state.transactions.length;
+  renderDemoBanner();
 
   const key = currentMonthKey();
   const spent = sumAmounts(Finance.expenses(Finance.inMonth(state.transactions, key)));
@@ -565,6 +587,18 @@ function renderShell() {
       <div class="progress ${progressClass(s.level)}"><span style="width:${clamp(s.pct, 0, 100)}%"></span></div>
       <span class="muted">${formatPercent(s.pct)} of ${formatCompact(limit)} used</span>`;
   }
+}
+
+function renderDemoBanner() {
+  const banner = $('#demoBanner');
+  const n = demoCount();
+  banner.hidden = !hasDemoData();
+  if (banner.hidden) { banner.innerHTML = ''; return; }
+  const own = state.transactions.length - n;
+  banner.innerHTML = `<span class="demo-banner__icon">${icon('sparkles')}</span>
+    <div><strong>You're viewing demo data</strong>
+    <span>${n} sample transaction${n === 1 ? '' : 's'}${state.demo.budgets ? ' and sample budgets' : ''} are mixed in${own ? ` with your ${own} own` : ''}. Remove them whenever you're ready — your own entries stay.</span></div>
+    <button class="btn btn--sm btn--outline" data-action="remove-sample">${icon('eraser')}Remove demo data</button>`;
 }
 
 const progressClass = (level) => (level === 'over' ? 'progress--over' : level === 'warn' ? 'progress--warn' : '');
@@ -836,7 +870,7 @@ function renderTransactions() {
   $('#txTableBody').innerHTML = pageItems.map((t) => {
     const cat = getCategory(t.category);
     return `<tr data-id="${t.id}" class="${ui.flashId === t.id ? 'row-flash' : ''}">
-      <td data-col="tx"><div class="tx-cell">${catIcon(cat)}<div><strong>${escapeHTML(t.description || cat.name)}</strong><small>${escapeHTML(cat.name)} · ${formatDate(t.date)}</small></div></div></td>
+      <td data-col="tx"><div class="tx-cell">${catIcon(cat)}<div><strong>${escapeHTML(t.description || cat.name)}${t.demo ? ' <span class="demo-pill">Demo</span>' : ''}</strong><small>${escapeHTML(cat.name)} · ${formatDate(t.date)}</small></div></div></td>
       <td data-col="category" class="muted">${escapeHTML(cat.name)}</td>
       <td data-col="date" class="muted">${formatDate(t.date)}</td>
       <td data-col="type"><span class="type-pill type-pill--${t.type}">${t.type === 'income' ? 'Income' : 'Expense'}</span></td>
@@ -1152,6 +1186,7 @@ function handleOverallSubmit(e) {
   field.classList.remove('has-error');
   $('#overallError').textContent = '';
   state.budgets.overall = value;
+  claimBudgets();
   input.blur();
   commit();
   toast(`Monthly spending limit set to ${formatMoney(value)}.`, 'success');
@@ -1161,6 +1196,7 @@ async function clearOverallBudget() {
   const ok = await confirmDialog({ title: 'Remove overall limit?', message: 'Your overall monthly spending limit will be removed. Category limits are kept.', confirmText: 'Remove limit' });
   if (!ok) return;
   state.budgets.overall = 0;
+  claimBudgets();
   commit();
   toast('Overall limit removed.', 'info');
 }
@@ -1182,6 +1218,7 @@ function handleCategoryBudgetSubmit(e) {
   });
   if (hasError) { toast('Some budget limits are invalid.', 'error'); return; }
   state.budgets.categories = next;
+  claimBudgets();
   commit();
   toast(`Saved ${Object.keys(next).length} category budget${Object.keys(next).length === 1 ? '' : 's'}.`, 'success');
 }
@@ -1297,6 +1334,16 @@ function renderSettings() {
   const n = state.transactions.length;
   $('#dataSummary').textContent = `${n} transaction${n === 1 ? '' : 's'} · ${(bytes / 1024).toFixed(1)} KB stored privately in this browser`;
   $('#clearAll').disabled = !n && !state.budgets.overall && !Object.keys(state.budgets.categories).length;
+
+  // Demo row switches between "Load" and "Remove"
+  const demoN = demoCount();
+  $('#demoAction').innerHTML = hasDemoData()
+    ? `<span class="data-action__icon">${icon('eraser')}</span>
+       <div><strong>Remove demo data</strong><p>Takes out the ${demoN} demo transaction${demoN === 1 ? '' : 's'}${state.demo.budgets ? ' and sample budgets' : ''}. Your own entries are kept.</p></div>
+       <button class="btn btn--outline" data-action="remove-sample">${icon('eraser')}Remove demo</button>`
+    : `<span class="data-action__icon">${icon('sparkles')}</span>
+       <div><strong>Load demo data</strong><p>Adds 6 months of realistic demo transactions next to your own. Remove them any time.</p></div>
+       <button class="btn btn--outline" data-action="load-sample">${icon('sparkles')}Load demo</button>`;
 }
 
 function handleProfileSubmit(e) {
@@ -1399,7 +1446,7 @@ function generateSampleTransactions() {
     const date = `${key}-${pad(clamp(day, 1, daysInMonth(key)))}`;
     if (date > today) return;
     const createdAt = parseISO(date).getTime() + txs.length;
-    txs.push({ id: uid(), type, category, amount: roundMoney(amount), description, date, createdAt, updatedAt: createdAt });
+    txs.push({ id: uid(), type, category, amount: roundMoney(amount), description, date, createdAt, updatedAt: createdAt, demo: true });
   };
 
   for (let m = -5; m <= 0; m += 1) {
@@ -1435,17 +1482,60 @@ function generateSampleTransactions() {
   return txs;
 }
 
+const demoCount = () => state.transactions.filter((t) => t.demo).length;
+const hasDemoData = () => demoCount() > 0 || state.demo.budgets;
+
+/**
+ * Demo data is added *alongside* the user's own data and every demo item is tagged,
+ * so "Remove demo data" can take it all back out without touching real entries.
+ */
 async function loadSampleData() {
-  if (state.transactions.length) {
-    const ok = await confirmDialog({ title: 'Replace with demo data?', message: `Your ${state.transactions.length} current transactions and budgets will be replaced with 6 months of demo data. Export a backup first if you want to keep them.`, confirmText: 'Load demo data' });
+  if (hasDemoData()) { toast('Demo data is already loaded. Remove it first if you want a fresh copy.', 'info'); return; }
+  const own = state.transactions.length;
+  if (own) {
+    const ok = await confirmDialog({
+      title: 'Add demo data?',
+      message: `Six months of demo transactions will be added next to your ${own} own transaction${own === 1 ? '' : 's'}. Your data is kept, and you can remove the demo at any time with one click.`,
+      confirmText: 'Add demo data', danger: false,
+    });
     if (!ok) return;
   }
-  state.transactions = generateSampleTransactions();
-  state.budgets = { overall: 450000, categories: { food: 120000, transportation: 60000, entertainment: 20000, shopping: 50000, subscriptions: 15000, utilities: 50000 } };
+  const sample = generateSampleTransactions();
+  state.transactions.push(...sample);
+  // Only add sample budgets if the user has none, so we never overwrite real limits.
+  const hasBudgets = state.budgets.overall > 0 || Object.keys(state.budgets.categories).length > 0;
+  if (!hasBudgets) {
+    state.budgets = { overall: DEMO_BUDGETS.overall, categories: { ...DEMO_BUDGETS.categories } };
+    state.demo.budgets = true;
+  }
   ui.flashId = null;
   commit();
-  toast(`Loaded ${state.transactions.length} demo transactions and sample budgets.`, 'success');
+  toast(`Added ${sample.length} demo transactions${hasBudgets ? '' : ' and sample budgets'}. Use "Remove demo data" to take them out again.`, 'success', { duration: 7000 });
 }
+
+async function removeSampleData() {
+  const count = demoCount();
+  if (!hasDemoData()) { toast('There is no demo data to remove.', 'info'); return; }
+  const own = state.transactions.length - count;
+  const ok = await confirmDialog({
+    title: 'Remove demo data?',
+    message: `This removes ${count} demo transaction${count === 1 ? '' : 's'}${state.demo.budgets ? ' and the sample budgets' : ''}. Your own ${own} transaction${own === 1 ? '' : 's'} stay exactly as they are.`,
+    confirmText: 'Remove demo data',
+  });
+  if (!ok) return;
+  const snapshot = { transactions: [...state.transactions], budgets: JSON.parse(JSON.stringify(state.budgets)), demo: { ...state.demo } };
+  state.transactions = state.transactions.filter((t) => !t.demo);
+  if (state.demo.budgets) state.budgets = { overall: 0, categories: {} };
+  state.demo = { budgets: false };
+  commit();
+  toast(`Demo data removed. ${own} of your own transaction${own === 1 ? '' : 's'} kept.`, 'success', {
+    actionLabel: 'Undo',
+    onAction: () => { Object.assign(state, snapshot); commit(); toast('Demo data restored.', 'info'); },
+  });
+}
+
+/** Called whenever the user saves their own budgets: they now own them, so removing the demo won't clear them. */
+const claimBudgets = () => { state.demo.budgets = false; };
 
 /* ------------------------------------------------------------------ *
  * 14. Event wiring
@@ -1465,6 +1555,7 @@ function bindEvents() {
       case 'edit': openTransactionModal({ id }); break;
       case 'delete': deleteTransaction(id); break;
       case 'load-sample': loadSampleData(); break;
+      case 'remove-sample': removeSampleData(); break;
       case 'reset-filters': resetFilters(); break;
       case 'page': ui.page = Number(actionEl.dataset.page); renderView('transactions'); $('#view-transactions').scrollIntoView({ behavior: 'smooth' }); break;
       default: break;
